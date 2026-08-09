@@ -226,3 +226,4 @@ MNT_NOCLUSTERW	=   0x80000000 # disable cluster write */
 MNT_SUJ		=       0x100000000 # using journaled soft updates */
 MNT_AUTOMOUNTED	=   0x200000000 # mounted by automountd(8) */
 MNT_UNTRUSTED	=   0x800000000 # filesys metadata untrusted */
+MNT_IGNORE	    =   0x0000000000800000 # do not show entry in df */

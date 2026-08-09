@@ -119,7 +119,6 @@ def start_container(ID, name, jail_json) -> int:
     jail = Jail(ID, name, True, jail_json[1], jail_json[0])
     try:
         jail.create_jail()
-        
         if jail.jid<0:
             logger.error(f'{os.strerror(ctypes.get_errno())}')
             notity_status(name, 100, "Failed to Create JAIL")

@@ -15,7 +15,7 @@ from .helpers import *
 import ctypes
 from app2.dns import SubnetTrie, DnsTree
 from app2.network import *
-
+from app2.zfs import clone_dataset, get_dataset, delete_dataset
 from app2.pf.pf import (
     pfctl_table_add_addrs_list, 
     pfctl_append_rdr_rule_generic, 
@@ -36,22 +36,12 @@ config = configparser.ConfigParser()
 config.read("config.conf")
 driver = config["storage"]["driver"].lower()
 
-if driver == "zfs":
-    from app2.zfs import clone_dataset, get_dataset, delete_dataset
-    CONTAINER_ROOT = 'zroot/jails/containers'
-    IMAGE_ROOT = 'zroot/jails/images'
-elif driver == "ufs":
-    from app2.ufs import clone_dataset, get_dataset, delete_dataset
-    CONTAINER_ROOT = '/jails/containers'
-    IMAGE_ROOT = '/jails/images'
-else:
-    print('Unknown driver {driver}\nDefaulting to zfs')
-    from app2.zfs import clone_dataset, get_dataset, delete_dataset
-    CONTAINER_ROOT = 'zroot/jails/containers'
-    IMAGE_ROOT = 'zroot/jails/images'
+CONTAINER_ROOT = 'zroot/jails/containers'
+IMAGE_ROOT = 'zroot/jails/images'
 
 VOLUME_MOUNT_ROOT = '/jails/volumes'
-CONTAINER_MOUNT_ROOT = '/jails/containers' 
+CONTAINER_MOUNT_ROOT = '/jails/containers'
+IMAGE_MOUNT_ROOT = '/jails/images'
 
 LOAD_MODULES = ['if_epair', 'if_bridge']
 
@@ -105,6 +95,25 @@ class JailManager:
         self.worker = worker
     
     def update_exit_code(self, name, exit_code):
+        res = self.cursor.execute('select ID, status, config_json, gid from containers where name=?', (name,)).fetchone()
+        ports = json.loads(res[2]).get('ports', [])
+        network_rows = self.cursor.execute('''
+            SELECT n.name
+            FROM networks n
+                JOIN container_networks cn
+                ON n.id = cn.network_id
+            WHERE cn.container_id = ?
+        ''', (res[0],)).fetchall()
+        networks = [net[0] for net in network_rows if net]
+        try:
+            for port in ports:
+                proto = socket.IPPROTO_UDP if port.get('proto')=='udp' else socket.IPPROTO_TCP
+                for net in networks:
+                    pfctl_remove_rdr_port_rule(f'cni-rdr/{net}', port['host'], proto)
+                    pfctl_remove_nat_port_rule(f'cni-rdr/{net}', port['container'], proto)
+        except Exception as e:
+            logger.error(f'{e}')
+
         self.cursor.execute('update containers set status=? where name =?', ('exited', name,))        
         self.conn.commit()
         return 'exited'
@@ -196,16 +205,31 @@ class JailManager:
         return networks
 
     def get_container(self, name):
-        row = self.cursor.execute('select * from containers where name= ?', (name,)).fetchone()
+        row = self.cursor.execute('''
+            SELECT 
+                c.*,
+                img.gid as img_gid,
+                img.name || ';' || img.tag AS img_name
+            FROM containers c 
+            LEFT JOIN images img ON img.id = c.image_id
+            where c.name= ?
+        ''', (name,)).fetchone()
         if not row:
             return None
         columns = [col[0] for col in self.cursor.description]
         cont = dict(zip(columns, row))
         
         config = cont.pop('config_json')
-        gid = cont['gid']
+        gid = cont.pop('gid', None)
         cont = cont | json.loads(config)
         cont['path'] = os.path.join(CONTAINER_MOUNT_ROOT, gid)
+        
+        # Handle Image part
+        image = {}
+        img_gid = cont.pop('img_gid', None)
+        image['name'] = cont.pop('img_name', None)
+        image['path']= os.path.join(IMAGE_MOUNT_ROOT, img_gid)
+        cont['image'] = image
         cont['networks'] = self.get_container_networks(cont['id'])
         return cont
 
@@ -257,23 +281,23 @@ class JailManager:
                 result = remove_jail_from_name(name)
         except JailDoesNotExist as e:
             logger.error(f'{e}')
-        ports = json.loads(res[2]).get('ports', [])
-        network_rows = self.cursor.execute('''
-            SELECT n.name
-            FROM networks n
-                JOIN container_networks cn
-                ON n.id = cn.network_id
-            WHERE cn.container_id = ?
-        ''', (res[0],)).fetchall()
-        networks = [net[0] for net in network_rows if net]
-        try:
-            for port in ports:
-                proto = socket.IPPROTO_UDP if port.get('proto')=='udp' else socket.IPPROTO_TCP
-                for net in networks:
-                    pfctl_remove_rdr_port_rule(f'cni-rdr/{net}', port['host'], proto)
-                    pfctl_remove_nat_port_rule(f'cni-rdr/{net}', port['container'], proto)
-        except Exception as e:
-            logger.error(f'{e}')
+        # ports = json.loads(res[2]).get('ports', [])
+        # network_rows = self.cursor.execute('''
+        #     SELECT n.name
+        #     FROM networks n
+        #         JOIN container_networks cn
+        #         ON n.id = cn.network_id
+        #     WHERE cn.container_id = ?
+        # ''', (res[0],)).fetchall()
+        # networks = [net[0] for net in network_rows if net]
+        # try:
+        #     for port in ports:
+        #         proto = socket.IPPROTO_UDP if port.get('proto')=='udp' else socket.IPPROTO_TCP
+        #         for net in networks:
+        #             pfctl_remove_rdr_port_rule(f'cni-rdr/{net}', port['host'], proto)
+        #             pfctl_remove_nat_port_rule(f'cni-rdr/{net}', port['container'], proto)
+        # except Exception as e:
+        #     logger.error(f'{e}')
             
         return "exited"
 
@@ -720,6 +744,22 @@ class JailManager:
             
         return 0, ''
 
+    def add_image(self, name, tag, gid, json_data):
+        row = self.cursor.execute("SELECT ID from images where name=? and tag=?", (name, tag,)).fetchone()
+        if row:
+            return -1, 'Image Exists'
+        
+        query  = '''
+            INSERT INTO IMAGES (name, tag, gid, json_data)
+            VALUES (?, ?, ?, ?)
+        '''
+
+        self.cursor.execute(query,  (name, tag, gid, json.dumps(json_data)))
+
+        img_name = f'{name}:{tag}'
+        data = self.get_image(img_name)
+        return 0, data        
+
         
 
     def list_images(self):
@@ -751,10 +791,7 @@ class JailManager:
             return f"Container {name} not found"
         if cont[1]=='running' and jail_get_id(name) != -1:
             return "Container is running. Stop and retry"
-        if driver == 'ufs':
-            ds_path = os.path.join(CONTAINER_ROOT, os.path.join(res[2], 'root'))
-        else:
-            ds_path = os.path.join(CONTAINER_ROOT, res[2])
+        ds_path = os.path.join(CONTAINER_MOUNT_ROOT, os.path.join(res[2], 'root'))
         res, err = delete_dataset(ds_path)
         if res< 0:
             return err        

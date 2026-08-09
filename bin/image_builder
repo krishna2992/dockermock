@@ -8,22 +8,29 @@ import subprocess
 import argparse
 import shutil
 import sys
+import traceback
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from app2.helpers import mount_devfs, unmount_jail_defvs
+from app2.zfs import create_snapshot, clone_dataset, get_dataset
+import uuid
 
+IMAGE_ROOT = 'zroot/jails/images'
+CONTAINER_ROOT = 'zroot/jails/containers'
+IMAGE_MOUNT_ROOT = '/jails/images'
+PATH_ENV = {"PATH":"/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin"}
 class MiniImageBuilder:
 
-    def __init__(self, rootfs="./image_root"):
-        self.rootfs = os.path.abspath(rootfs)
-        self.meta_file = os.path.join(self.rootfs, "image.json")
-
+    def __init__(self, name, tag):
+        self.name = name
+        self.tag = tag
+        self.meta_file = os.path.join('.', "image.json")
+        self.gid = str(uuid.uuid4())[:16]
         self.image = {
             "env": {},
             "workingDir": "/",
             "cmd": None
         }
-
-        os.makedirs(self.rootfs, exist_ok=True)
+        self.rootfs = os.path.join(IMAGE_MOUNT_ROOT, self.gid)
 
     # ---------------------------
     # Utility
@@ -84,12 +91,20 @@ class MiniImageBuilder:
 
     def cmd_FROM(self, base):
         print(f"[FROM] {base}")
-        self.image = requests.get(f'http://localhost:5000/api/images/{base}').json()
+        from_image = requests.get(f'http://localhost:5000/api/images/{base}').json()
         # ensure required keys exist
-        self.image.setdefault("env", {})
-        self.image.setdefault("workingDir", "/")
-        self.image.setdefault("cmd", None)
-        self.image.setdefault("entrypoint", None)
+        self.image.setdefault("env", from_image.get('env', {}))
+        self.image.setdefault("workingDir", from_image.get('workingDir', '/'))
+        self.image.setdefault("command", from_image.get('command', None))
+        self.image.setdefault("entrypoint", from_image.get('entrypoint', None))
+        self.image.setdefault("volumes", from_image.get('volumes', None))
+        self.image.setdefault("PATH", from_image.get('PATH', PATH_ENV))
+        gid = from_image.get('gid')
+        from_dataset = get_dataset(os.path.join(IMAGE_ROOT, gid))
+        target_dataset = os.path.join(IMAGE_ROOT, self.gid)
+        target_mountpoint = os.path.join(IMAGE_MOUNT_ROOT , self.gid)
+        clone_dataset(from_dataset, "base", target_dataset, mountpoint=target_mountpoint)
+
 
     def cmd_ENV(self, args):
         print(f"[ENV] {args}")
@@ -143,35 +158,68 @@ class MiniImageBuilder:
 
     def execute(self, step, instruction, args):
         print(f'Step {step}:', end=' ')
-        
+        step_success = True
         handler = getattr(self, f"cmd_{instruction}", None)
 
         if handler:
-            handler(args)
+            try:
+                handler(args)
+            except Exception as e:
+                traceback.print_exc()
+                step_success = False
         else:
             print(f"Unsupported instruction: {instruction}")
+            step_success = False
 
         self.save_metadata()
+        return step_success
+
+    def commit_image(self):
+        res, err = create_snapshot(os.path.join(IMAGE_ROOT, self.gid), "base")
+        if res!=0:
+            print(f'Failed to create snapshot\nError: {err}')
+            print('Exiting...')
+            return -1
+        data = {
+            'name': self.name,
+            'tag' : self.tag,
+            'gid' : self.gid,
+            'json_data' : self.image
+        }
+        res = requests.post('http://localhost:5000/api/images', json=data)
+        if res.status_code != 200:
+            print("Failed to commit image")
+            print(res.text)
+            return -1
+        print('Image committed succesfully')
+        print(json.dumps(res.json(), indent=4))
+
 
     def parse_dockerfile(self, path):
         step = 0
+        build_success = True
         try:
             print('Mounting rootfs:', self.rootfs)
             mount_devfs(os.path.join(self.rootfs, 'dev'))
             with open(path) as f:
-                for line in f:
-                    
-                    line = line.strip()
+                lines = f.readlines()
+            
+            for line in lines:
+                line = line.strip()
 
-                    if not line or line.strip().startswith("#"):
-                        continue
+                if not line or line.strip().startswith("#"):
+                    continue
 
-                    parts = line.split(maxsplit=1)
+                parts = line.split(maxsplit=1)
 
-                    instr = parts[0].upper()
-                    args = parts[1] if len(parts) > 1 else ""
-                    step+=1
-                    self.execute(step, instr, args)
+                instr = parts[0].upper()
+                args = parts[1] if len(parts) > 1 else ""
+                step+=1
+                if not self.execute(step, instr, args):
+                    print(f'{line}: Failed')
+                    build_success = False
+                    break
+
         finally:
             print('Unmounting rootfs:', self.rootfs)
             unmount_jail_defvs(self.rootfs)
@@ -181,6 +229,12 @@ class MiniImageBuilder:
                 self.cmd_RUN('ASSUME_ALWAYS_YES=true rm -rf /var/cache/pkg/* ; rm -rf /var/db/pkg/repos/*')
             except Exception as e:
                 print(f'Error: {e}')
+
+        if build_success:
+            self.commit_image()
+            print('Image built succesfully')
+        else:
+            print('Failed to build image')
 
 
 # ---------------------------
@@ -203,12 +257,6 @@ if __name__ == "__main__":
         nargs="?",
         default=".",
         help="Dockerfile path or build directory (default: .)"
-    )
-
-    parser.add_argument(
-        "--rootfs",
-        required=True,
-        help="Path to root filesystem"
     )
 
     args = parser.parse_args()
@@ -234,14 +282,11 @@ if __name__ == "__main__":
     print(f"Building image: {image_name}:{image_tag}")
     print(f"Dockerfile: {dockerfile_path}")
 
-    builder = MiniImageBuilder(args.rootfs)
-    print(args.rootfs)
+    builder = MiniImageBuilder(image_name, image_tag)
     
     builder.parse_dockerfile(dockerfile_path)
 
-    builder.image["name"] = image_name
-    builder.image["tag"] = image_tag
-
+    
     builder.save_metadata()
 
     print("\nBuild finished")

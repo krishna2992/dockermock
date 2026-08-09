@@ -3,6 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 from .lib import *
+from .lib.headers import *
 from .wrappers import *
 import collections
 import logging
@@ -255,6 +256,8 @@ def mount_host_to_jail(jail_path, host_path, flags):
     return CENOERR
 
 def mount_jail_unionfs(image_path, container_root, flags):
+    # Set MNT_IGNORE
+    flags |= MNT_IGNORE
     res = mount_unionfs(image_path, container_root, flags)
     if res!=0:
         errno = ctypes.get_errno()

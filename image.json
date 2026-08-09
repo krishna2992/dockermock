@@ -1,1 +1,20 @@
-{"command": ["tail", "-f", "/dev/null"], "entrypoint": null, "env": {"HELLO": "WORLD", "PATH": "/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin"}, "workingDir": "/app/garbage", "mounts": [{"type": "bind", "source": "/app/garbage/1.sh", "target": "/home/krishna/Projects/Garbage/1.sh", "readonly": false}], "ports": [{"host": 8080, "container": 8080, "proto": "tcp"}], "restart": "no", "rm": false}
+{
+    "env": {},
+    "workingDir": "/",
+    "cmd": null,
+    "command": [
+        "tail",
+        "-f",
+        "/dev/null"
+    ],
+    "entrypoint": null,
+    "volumes": {},
+    "PATH": [
+        "/bin",
+        "/sbin",
+        "/usr/bin",
+        "/usr/sbin",
+        "/usr/local/bin",
+        "/usr/local/sbin"
+    ]
+}

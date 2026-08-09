@@ -19,18 +19,6 @@ logger = logging.getLogger(__name__)
 
 PATH_ENV = {"PATH":"/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin"}
 
-config = configparser.ConfigParser()
-config.read("config.conf")
-driver = config["storage"]["driver"].lower()
-
-if driver == "ufs":
-    CONTAINER_ROOT = '/jails/containers'
-    IMAGE_ROOT = '/jails/images'
-else:
-    CONTAINER_ROOT = 'zroot/jails/containers'
-    IMAGE_ROOT = 'zroot/jails/images'
-
-
 VOLUME_MOUNT_ROOT = '/jails/volumes'
 
 class Jail:
@@ -52,25 +40,25 @@ class Jail:
             return 
         res = mount_jail_defvs(self.name, self.json.get("path"), self.json.get("devfs_ruleset", 4))
         if res!= CENOERR:
-            logger.error("ERROR: Failed to mount devfs")
+            print("ERROR: Failed to mount devfs", file=sys.stderr, flush=True)
         self.devfs_mounted = True
 
     def mount_tmpfs(self):
         res = mount_jail_tmpfs(self.name, self.json.get("path"))
         if res!= CENOERR:
-            logger.error("ERROR: Failed to mount tmpfs")
+            print("ERROR: Failed to mount tmpfs", file=sys.stderr, flush=True)
 
     def unmount_tmpfs(self):
         res = unmount_jail_tmpfs(self.json.get("path"))
         if res!= CENOERR:
-            logger.error("ERROR: Failed to unmount tmpfs")
+            print("ERROR: Failed to unmount tmpfs", file=sys.stderr, flush=True)
 
     def unmount_devfs(self):
         if not self.devfs_mounted:
             return 
         res = unmount_jail_defvs(self.json.get("path"))
         if res!= CENOERR:
-            logger.error("ERROR: Failed to unmount devfs")
+            print("ERROR: Failed to unmount devfs", file=sys.stderr, flush=True)
         self.devfs_mounted = False
 
     def handle_fs_umounts(self):
@@ -93,10 +81,8 @@ class Jail:
                 self.mount_devfs()
             elif fs == 'tmpfs':
                 self.mount_tmpfs()
-        
-    
-    def create_jail(self)-> int:
 
+    def create_jail(self)-> int:
         self.jid = start_jail_from_json(self.json)
         # Handle Jail Networking Setup
         networks = self.kwargs.get('networks', None)
@@ -122,12 +108,11 @@ class Jail:
         if not epair:
             return CERROR
         self.epair.append(epair)
-        logger.debug(f'Created interface ({epair[:-1]}a, {epair[:-1]}b)')
-        logger.debug(f"Adding {epair[:-1]+'b'} to host {network.get('name')}")
+        
         try:            
             bridge_if(network.get('name'), epair[:-1]+'b', add=True)
         except OSError as e:
-            logger.error(f"Failed to add {epair[:-1]+'b'} to {network.get('name')}")
+            print(f"Failed to add {epair[:-1]+'b'} to {network.get('name')}", file=sys.stderr, flush=True)
             return CERROR
         return CENOERR
         
@@ -188,7 +173,7 @@ class Jail:
         for epair in self.epair:
             res= deattach_vnet_ifaces(self.name, epair)
             if res!= CENOERR:
-                logger.error(f"Failed to deattach interface: {epair} ")
+                print(f"Failed to deattach interface: {epair} ", file=sys.stderr, flush=True)
              
         return 
         
@@ -197,7 +182,7 @@ class Jail:
             return
         for epair in self.epair:
             if(destroy_if(epair) != CENOERR):
-                logger.error("Failed to destroy: {epair}")
+                print("Failed to destroy: {epair}", file=sys.stderr, flush=True)
         self.epair = []
         return
 
@@ -230,7 +215,7 @@ class Jail:
         for epair in self.epair:
             res = attach_vnet_ifaces(self.name, epair)
             if res!=CENOERR:
-                logger.error(f'Failed to attach interface to jail {self.name!r}: {epair}')
+                print(f'Failed to attach interface to jail {self.name!r}: {epair}', file=sys.stderr, flush=True)
         
         logger.debug(f'Succesfully Attached {self.epair}')
         
@@ -255,26 +240,27 @@ class Jail:
                 ip_interface = ipaddress.ip_interface(network.get('ip')+'/'+str(network.get('prefix')))
                 res = set_if_address(self.epair[i], str(ip_interface.ip), str(ip_interface.network.netmask), brodcast_addr=None)
                 if res!= CENOERR:
-                    logger.error(f"Failed to set ip address for {self.epair[i]}")
+                    print(f"Failed to set ip address for {self.epair[i]}", file=sys.stderr, flush=True)
 
                 if 'subnet' in network and network['subnet']:
                     subnet_str = str(network['subnet'])+'/'+str(network['prefix'])
                     host = str(next(ipaddress.ip_network(subnet_str).hosts()))
                     nameservers.append(host)
-                    logger.debug(f'Adding route {subnet_str} via {host}')
                     # subprocess.run(['route', 'add', subnet_str, 'via',host])
                     try:
                         add_route(str(network['subnet']), offset_to_netmask(network['prefix']), host)
                     except Exception as e:
-                        logger.error(f'Failed to add route: {subnet_str}\nError: {e}')
+                        pass
+                        # print(f'Failed to add route: {subnet_str}\nError: {e}', file=sys.stderr, flush=True)
         if nameservers:
             # Add default
-            logger.debug(f'Adding default route: {nameservers[0]}')
+            # logger.debug(f'Adding default route: {nameservers[0]}')
             # subprocess.run(['route', 'add', 'default', str(nameservers[0])])
             try:
                 add_route("0.0.0.0", "0.0.0.0", nameservers[0])
             except Exception as e:
-                logger.error('Failed to add default route: {nameservers[0]}\nError: {e}')
+                pass
+                # print('Failed to add default route: {nameservers[0]}\nError: {e}', file=sys.stderr, flush=True)
         else:
             nameservers = ['8.8.8.8', '1.1.1.1']         
         nstr = '# Generated by Jail\n'
@@ -283,7 +269,7 @@ class Jail:
 
         with open('/etc/resolv.conf', 'w+') as f:
             f.write(nstr)
-        logger.info("Setup Complete")
+        # logger.info("Setup Complete")
 
 
     def setup_jail(self):
@@ -291,13 +277,16 @@ class Jail:
             This allow us to configure jail such as adding nameserver, hosts, setup epait, 
             mounts if any. Child process wil be executing this code. Do not use infinite loops
         '''
-        res = subprocess.run(['/bin/sh', '/etc/rc'])
+        res = subprocess.run(['/bin/sh', '/etc/rc'],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
         self.setup_network()
-        logger.info("Setup Complete")
+        # logger.info("Setup Complete")
 
     def stop_jail(self):
         if not self.jid and not self.name:
-            logger.error('JID and Name both are null. Failed to stop jail')
+            print('JID and Name both are null. Failed to stop jail', file=sys.stderr, flush=True)
             return 
 
         jid = str(self.jid or self.name)
@@ -306,7 +295,7 @@ class Jail:
         res = remove_jail_from_name(self.name)
         # res = subprocess.run(['jail', '-r', jid])
         if res==-1:
-            logger.error(f'Failed to remove jail: {jid}')
+            print(f'Failed to remove jail: {jid}', file=sys.stderr, flush=True)
         return 
         
     def handle_unmount(self):
@@ -317,7 +306,7 @@ class Jail:
         for m in mounts:
             dest = os.path.join(jail_root , m['source'][1:])
             if unmount_jail_mounts(dest) != CENOERR:
-                logger.error(f'Failed to unmount {dest}')
+                print(f'Failed to unmount {dest}', file=sys.stderr, flush=True)
 
 
     def destroy_jail(self):
@@ -346,7 +335,7 @@ class Jail:
         self.write_pid()
         res =  self.jail_attach()
         if res!= 0:
-            logger.error(f'{os.strerror(ctypes.get_errno())}')
+            print(f'{os.strerror(ctypes.get_errno())}', file=sys.stderr, flush=True)
             exit(CEATTERR)
         self.setup_jail()
         try:
@@ -373,13 +362,12 @@ class Jail:
             # if self.kwargs.get('kwargs'):
             os.chdir(self.kwargs.get('workingDir', '/'))
             os.execvpe(first, args=args, env=envs)
-        except OSError as e:    
-            traceback.print_exc()
-            logger.error(f"[Child] Exec failed: {e}")
-            sys.exit(128)
+        except OSError as e:  
+            print(f"Error: {e}", file=sys.stderr, flush=True)
+            os._exit(128)
         except Exception as e:
-            traceback.print_exc()
-            sys.exit(1)
+            print(f"Error: {e}", file=sys.stderr, flush=True)
+            os._exit(1)
 
     def apply_limits(self):
         if not 'R_LIMITS' in self.kwargs:
@@ -387,11 +375,10 @@ class Jail:
         
         rules= convert_to_rctl_rules(self.kwargs.get('R_LIMITS'), f'name:{self.name}')
         for rule in rules:
-            logger.debug(f'Adding rule :{rule}')
             try:
                 rctl_add_rule(rule=rule)
             except Exception as e:
-                logger.error(f'{e}')
+                print(f'Failed to add rule: {rule}\nError: {e}', file=sys.stderr, flush=True)
         
         return 
 

@@ -5,7 +5,7 @@ from ..wrappers import unmount
 
 def get_dataset(dataset_name:str):
     ds = Path(dataset_name)
-    if not ds.exists(dataset_name):
+    if not ds.exists():
         return None
     return ds
 

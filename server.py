@@ -195,6 +195,22 @@ def get_images():
         return jsonify(images), 200
     return {"error":"error"}, 500
 
+@app.route("/api/images", methods=['POST'])
+def create_images():
+    data = request.get_json()
+    name = data.get("name")
+    tag = data.get('tag')
+    gid = data.get('gid')
+    json_data = data.get('json_data')
+    
+    with lock:
+        image, err = manager.add_image(name, tag, gid, json_data)
+        if image!=0:
+            return jsonify({"error": error}), 400
+        return jsonify(err), 200
+    return {"error":"error"}, 500
+
+
 @app.route("/api/images/<string:name>", methods=['GET'])
 def get_image(name):
     with lock:
@@ -208,17 +224,6 @@ def delete_network(network):
     # with lock:
         # 
     pass
-
-
-# @app.route("/network", methods=['POST'])
-# def add_network():
-#     data = request.get_json()
-#     name = data.get("name")
-#     prefix = data.get('prefix') or 24
-#     network_name, msg = manager.create_network(name, prefix=prefix)
-#     if not network_name:
-#         return jsonify({'error':msg}), 400
-#     return jsonify({"name": network_name, "subnet":msg}), 201
 
 @app.route("/api/networks/<string:name>/start", methods=['POST'])
 def start_network(name):

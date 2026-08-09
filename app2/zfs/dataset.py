@@ -48,3 +48,15 @@ def delete_dataset(ds_path: str):
         return -1, 'Failed to destroy dataset'
     return 0, None
     
+def create_snapshot(ds_name, snapshot_name):
+    try:
+        ds = zfs.get_dataset(ds_name)
+    except Exception as e:
+        traceback.print_exc()
+        return -1, "failed to create snapshot"
+    try:
+        ds.snapshot(f'{ds_name}@{snapshot_name}')
+    except Exception as e:
+        traceback.print_exc()
+        return -1, "failed to create snapshot"
+    return 0, None
