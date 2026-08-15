@@ -28,20 +28,17 @@ from app2.pf.pf import (
     pfctl_enable,
     pfctl_disable,
 )
+from simple_settings import settings as APPConstants
 import configparser
 import logging
 logger = logging.getLogger(__name__)
 
-config = configparser.ConfigParser()
-config.read("config.conf")
-driver = config["storage"]["driver"].lower()
+CONTAINER_ROOT          = APPConstants.CONTAINER_ROOT
+IMAGE_ROOT              = APPConstants.IMAGE_ROOT
 
-CONTAINER_ROOT = 'zroot/jails/containers'
-IMAGE_ROOT = 'zroot/jails/images'
-
-VOLUME_MOUNT_ROOT = '/jails/volumes'
-CONTAINER_MOUNT_ROOT = '/jails/containers'
-IMAGE_MOUNT_ROOT = '/jails/images'
+VOLUME_MOUNT_ROOT       = APPConstants.VOLUME_MOUNT_ROOT
+CONTAINER_MOUNT_ROOT    = APPConstants.CONTAINER_MOUNT_ROOT
+IMAGE_MOUNT_ROOT        = APPConstants.IMAGE_MOUNT_ROOT
 
 LOAD_MODULES = ['if_epair', 'if_bridge']
 
@@ -452,14 +449,17 @@ class JailManager:
         res = {}
         # --- Validate Networks ---
         if networks:
-            placeholders = ",".join("?" for _ in networks)
-            query = f"SELECT ID, name FROM networks WHERE name IN ({placeholders})"
-            rows = self.cursor.execute(query, networks).fetchall()
-            found = set(row[1] for row in rows)
-            res['networks'] = [row[0] for row in rows]
-            missing_networks = set(networks) - found
-            if missing_networks:
-                errors.append(f"Missing networks: {', '.join(missing_networks)}")
+            if 'host' in networks:
+                res['networks'] = [-1]
+            else:
+                placeholders = ",".join("?" for _ in networks)
+                query = f"SELECT ID, name FROM networks WHERE name IN ({placeholders})"
+                rows = self.cursor.execute(query, networks).fetchall()
+                found = set(row[1] for row in rows)
+                res['networks'] = [row[0] for row in rows]
+                missing_networks = set(networks) - found
+                if missing_networks:
+                    errors.append(f"Missing networks: {', '.join(missing_networks)}")
 
         # --- Validate Volume Mounts ---
         volume_mounts = [m for m, v in mounts.items() if v["type"] == "volume"]
@@ -561,7 +561,7 @@ class JailManager:
         if user:
             container['user'] = user
         
-        workingDir = data.get('workingDir') or image_json.get('workingDir')
+        workingDir = data.get('workingDir') or image_json.get('workingDir', '/')
         if workingDir:
             container['workingDir'] = workingDir
         
@@ -591,10 +591,12 @@ class JailManager:
         return allocate_ip(f'{row[0]}/{row[1]}')
 
     def create_dataset(self, imgGID, contGID, snapshot_name='base'):
+        logger.error(f"image_path: {imgGID}")
         image_path = os.path.join(IMAGE_ROOT, imgGID)
+        logger.error(f"image_path: {image_path}")
         image_dataset = get_dataset(image_path)
         if not image_dataset:
-            return -1, f'No Data for image: {image!r}'
+            return -1, f'Image not found'
         container_dataset = os.path.join(CONTAINER_ROOT, contGID)
         res = clone_dataset(image_dataset, snapshot_name, container_dataset, mountpoint=os.path.join(CONTAINER_MOUNT_ROOT, os.path.join(contGID, 'root')))
         if res:
@@ -615,6 +617,12 @@ class JailManager:
 
     def create_container(self, **data):
         name = data.get('name')
+        if not name:
+            return -1, f'Name cannot be empty'
+        existing = self.get_container(name)
+        if existing or existing!= None:
+            return -1, f"Container with name {name} already exists"
+        
         image = data.get('image')
         networks = data.get('networks', [])
         mounts = data.get('mounts', [])
@@ -623,8 +631,6 @@ class JailManager:
         entrypoint = data.get('entrypoint', [])
         ports = data.get('ports', [])
         user = data.get('user', None)
-        if not name:
-            return -1, f'Name cannot be empty'
         image_name, tag = image.split(':')
         errors = None
         res = {}
@@ -656,13 +662,17 @@ class JailManager:
         cid, contGID = self.insert_container(name, imgId, cont_json, project, service)
         
         if 'networks' in res and res['networks']:
-            rows = []
-            for network_id in res['networks']:
-                placeholders = ",".join("?" for _ in res['networks'])
-                addr = self.get_free_ip_for_network(network_id)
-                rows.append((network_id, cid, str(addr),))
-            query = "INSERT INTO container_networks (network_id, container_id, ip_address) values (?, ?, ?)"
-            self.cursor.executemany(query, rows)
+            if not res['networks'][0] == -1:
+                rows = []
+                for network_id in res['networks']:
+
+                    placeholders = ",".join("?" for _ in res['networks'])
+                    addr = self.get_free_ip_for_network(network_id)
+                    rows.append((network_id, cid, str(addr),))
+                query = "INSERT INTO container_networks (network_id, container_id, ip_address) values (?, ?, ?)"
+                self.cursor.executemany(query, rows)
+            else:
+                pass
         self.link_container_volumes(cont_json['mounts'], cid)
         result, msg = self.create_dataset(img_gid, contGID, snapshot_name='base')
         if result:
@@ -791,7 +801,7 @@ class JailManager:
             return f"Container {name} not found"
         if cont[1]=='running' and jail_get_id(name) != -1:
             return "Container is running. Stop and retry"
-        ds_path = os.path.join(CONTAINER_MOUNT_ROOT, os.path.join(res[2], 'root'))
+        ds_path = os.path.join(CONTAINER_ROOT,cont[2])
         res, err = delete_dataset(ds_path)
         if res< 0:
             return err        
@@ -803,6 +813,10 @@ class JailManager:
             logger.debug(f'{name}:Remove container ...')
             self.cursor.execute('delete from containers where id=?', (cont[0],))
             self.conn.commit()
+            try:
+                os.unlink(f'log/{name}.log')
+            except Exception as e:
+                print(e)
         except Exception as e:
             logger.error(f'Failed to remove container\nRolling back ...\nError: {e}')
             self.conn.rollback()

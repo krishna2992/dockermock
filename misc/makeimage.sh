@@ -2,7 +2,7 @@
 
 set -eu -o pipefail
 
-OCI_IMAGE_URL=${OCI_IMAGE_URL:-https://download.freebsd.org/releases/OCI-IMAGES/14.2-RELEASE/amd64/Latest/FreeBSD-14.2-RELEASE-amd64-container-image-minimal.txz}
+OCI_IMAGE_URL=${OCI_IMAGE_URL:-https://download.freebsd.org/releases/OCI-IMAGES/$(uname -r | cut -d- -f1-2)/$(uname -m)/Latest/FreeBSD-$(uname -r | cut -d- -f1-2)-$(uname -m)-container-image-runtime.txz}
 
 if [ $# != 1 ]
 then
@@ -34,4 +34,4 @@ do
  cat $DIR/blobs/$DIGEST | tar -xzvpf - -C$TARGET
 done
 
-echo jail root filesystem directory created at $TARGET
+echo root filesystem directory created at $TARGET

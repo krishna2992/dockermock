@@ -126,13 +126,15 @@ def start_container(ID, name, jail_json) -> int:
         networks = jail_json[0]['networks']
         logger.debug('Registring networks')
         if networks:
-            register_jail_network(name, networks)
-            logger.debug(f'Ports: {jail_json[0].get("ports")}')
-            if  jail_json[0].get('ports'):
-                ports = jail_json[0]['ports']
-                for network in networks:
-                    logger.debug(f'Registering {ports} for {network}')
-                    register_ports(network, jail_json[0]['ports'])
+            if not 'host' in networks:
+                register_jail_network(name, networks)
+                logger.debug(f'Ports: {jail_json[0].get("ports")}')
+                if  jail_json[0].get('ports'):
+                    ports = jail_json[0]['ports']
+                    if ports:
+                        for network in networks:
+                            logger.debug(f'Registering {ports} for {network}')
+                            register_ports(network, jail_json[0]['ports'])
         
     except Exception as e:
         logger.error(f"Got exception: {str(e)}")
@@ -144,8 +146,8 @@ def start_container(ID, name, jail_json) -> int:
     pid = rfork_wrapper(RFPROC|RFCFDG)
     if pid == 0:
         try:
-            # redirect_io(stdout_path='/tmp/parent.log')
             os.setsid()
+            # Do not write to stdout or stderr after thisS
             redirect_standard_fds('parent.log')
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
             signal.signal(signal.SIGINT, signal.SIG_DFL)
@@ -169,8 +171,7 @@ def start_container(ID, name, jail_json) -> int:
 def transform_json(data):
     config = []
     data["fs_mounts"]= [
-        "devfs",
-        "tmpfs"
+        "devfs"
     ]
     config.append(data)
     jail = {}
@@ -267,7 +268,6 @@ def clean_all_jails(kq):
     
     while len(JAIL_DICT.keys()):
         events = kq.control(None, 1)
-
         for ev in events:
             if ev.filter == select.KQ_FILTER_PROC:
                 if ev.fflags & select.KQ_NOTE_EXIT:
@@ -308,7 +308,7 @@ def run(sock_fd):
                     if ev.fflags & select.KQ_NOTE_EXIT:
                         logger.info(f"Process {ev.ident} exited")
                         remove_container(ev.ident)
-                        break
+                        continue
                 
                 data = sock.recv(4096)
 

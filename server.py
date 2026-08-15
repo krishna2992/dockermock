@@ -47,7 +47,7 @@ subnetTrie = SubnetTrie()
 dnsTree = DnsTree()
 app.config['JSONIFY_PRETTYPRINT_REGULAR'] = True  # enable indent
 
-manager = JailManager()
+manager = JailManager('db/dockermock.sqlite3')
 
 parent_sock, child_sock = socket.socketpair()
 child_pid = None

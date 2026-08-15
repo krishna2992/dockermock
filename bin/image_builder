@@ -8,16 +8,21 @@ import subprocess
 import argparse
 import shutil
 import sys
+import tempfile
 import traceback
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from app2.helpers import mount_devfs, unmount_jail_defvs
-from app2.zfs import create_snapshot, clone_dataset, get_dataset
+from app2.zfs import create_snapshot, clone_dataset, get_dataset, delete_dataset
+import settings.env as APPConstants
 import uuid
-
-IMAGE_ROOT = 'zroot/jails/images'
-CONTAINER_ROOT = 'zroot/jails/containers'
-IMAGE_MOUNT_ROOT = '/jails/images'
+import time
+# APPConstants = settings
+IMAGE_ROOT = APPConstants.IMAGE_ROOT
+IMAGE_MOUNT_ROOT = APPConstants.IMAGE_MOUNT_ROOT
 PATH_ENV = {"PATH":"/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin"}
+
+class StepError(Exception):
+    pass
 class MiniImageBuilder:
 
     def __init__(self, name, tag):
@@ -82,16 +87,22 @@ class MiniImageBuilder:
 
             # copy directory
             if os.path.isdir(src):
+                print('dst_path:', dst_path)
                 shutil.copytree(src, dst_path, dirs_exist_ok=True)
 
             # copy file
             else:
                 os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+                print('dst_path:', dst_path)
                 shutil.copy2(src, dst_path)
 
     def cmd_FROM(self, base):
         print(f"[FROM] {base}")
-        from_image = requests.get(f'http://localhost:5000/api/images/{base}').json()
+        res = requests.get(f'http://localhost:5000/api/images/{base}')
+        if res.status_code!=200:
+            print("Image not found")
+            raise StepError("Base Image not found")
+        from_image = res.json()    
         # ensure required keys exist
         self.image.setdefault("env", from_image.get('env', {}))
         self.image.setdefault("workingDir", from_image.get('workingDir', '/'))
@@ -104,6 +115,8 @@ class MiniImageBuilder:
         target_dataset = os.path.join(IMAGE_ROOT, self.gid)
         target_mountpoint = os.path.join(IMAGE_MOUNT_ROOT , self.gid)
         clone_dataset(from_dataset, "base", target_dataset, mountpoint=target_mountpoint)
+        mount_devfs(os.path.join(self.rootfs, 'dev'))
+        subprocess.run(["cp", "/etc/resolv.conf", os.path.join(self.rootfs, "etc/resolv.conf")])
 
 
     def cmd_ENV(self, args):
@@ -116,9 +129,11 @@ class MiniImageBuilder:
 
     def cmd_WORKDIR(self, path):
         print(f"[workingDir] {path}")
-
-        self.image["workingDir"] = path
-        os.makedirs(self.abs_path(path), exist_ok=True)
+        print("PATH:", path)
+        print("IAMGE_DIR: ",self.image.get("workingDir", "/"))
+        new_workingDir = os.path.join(self.image.get("workingDir", "/"), path)
+        self.image["workingDir"] = new_workingDir
+        os.makedirs(self.abs_path(new_workingDir), exist_ok=True)
 
     
 
@@ -126,11 +141,15 @@ class MiniImageBuilder:
         print(f"[RUN] {command}")
 
         workingDir = self.image.get("workingDir", "/")
+        print("WORKDIR -->", workingDir)
+        time.sleep(25)
         try:
             subprocess.run(
                 [   
                     "chroot", self.rootfs, 
-                    "/bin/sh", "-c", command
+                    "/bin/sh", 
+                    "-c", 
+                    f"cd {workingDir} && {command}",
                 ], 
                 check=True, 
                 stdout=None,
@@ -143,6 +162,15 @@ class MiniImageBuilder:
 
     def cmd_CMD(self, command):
         print(f"[CMD] {command}")
+        command = command.strip()
+        if command.startswith('['):
+            try:
+                command = json.loads(command)
+                self.image["command"] = command
+                return
+            except Exception as e:
+                print(e)
+                return -1
         self.image["command"] = shlex.split(command)
 
     def cmd_ENTRYPOINT(self, entrypoint):
@@ -199,8 +227,6 @@ class MiniImageBuilder:
         step = 0
         build_success = True
         try:
-            print('Mounting rootfs:', self.rootfs)
-            mount_devfs(os.path.join(self.rootfs, 'dev'))
             with open(path) as f:
                 lines = f.readlines()
             
@@ -234,6 +260,7 @@ class MiniImageBuilder:
             self.commit_image()
             print('Image built succesfully')
         else:
+            delete_dataset(os.path.join(IMAGE_ROOT, self.gid))
             print('Failed to build image')
 
 
@@ -290,6 +317,4 @@ if __name__ == "__main__":
     builder.save_metadata()
 
     print("\nBuild finished")
-    with open('result.json', 'w') as f:
-        f.write(json.dumps(builder.image, indent=4))
     print("Image config:\n", json.dumps(builder.image, indent=4))

@@ -11,3 +11,5 @@ server.log
 server.pid
 
 *.json
+
+run/

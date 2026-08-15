@@ -1,0 +1,5 @@
+FROM freebsd:latest
+
+RUN ASSUME_ALWAYS_YES=true pkg bootstrap -f && pkg update && pkg install -y redis && pkg clean -a
+
+CMD ["redis-server", "--bind", "0.0.0.0", "--daemonize", "no"]

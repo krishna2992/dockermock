@@ -7,7 +7,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <stdio.h>
-
+#include <errno.h>
 /*
 
 Add an IPv4 route using a PF_ROUTE socket (BSD/macOS).
@@ -28,6 +28,7 @@ seq : int
 */
 int add_route(int rtsock, char* destination, char* netmask, char* gateway)
 {
+    int ret;
     char buf[512];
     struct rt_msghdr *rtm;
     struct sockaddr_in *dst, *gw, *dst_mask;
@@ -35,8 +36,10 @@ int add_route(int rtsock, char* destination, char* netmask, char* gateway)
     if(destination == NULL || netmask == NULL)
     {
         printf("Destination or Netmask cannot be null\n");
-        return -1;
+        ret = -1;
+        goto out;
     }
+    ret = 0;
     memset(buf, 0, sizeof(buf));
     rtm = (struct rt_msghdr *)buf;
     rtm->rtm_version = RTM_VERSION;
@@ -56,7 +59,8 @@ int add_route(int rtsock, char* destination, char* netmask, char* gateway)
     if(inet_pton(AF_INET, destination, &dst->sin_addr)<0){
         perror("inet_pton");
         printf("Invalid Destination Address\n");
-        return -1;
+        ret = -1;
+        goto out;
     }
     /* Setup Gateway */
     gw = (struct sockaddr_in *)(dst + 1);
@@ -65,7 +69,8 @@ int add_route(int rtsock, char* destination, char* netmask, char* gateway)
     if(inet_pton(AF_INET, gateway, &gw->sin_addr)<0){
         perror("inet_pton");
         printf("Invalid Destination Mask\n");
-        return -1;
+        ret = -1;
+        goto out;
     }
 
     dst_mask = (struct sockaddr_in *)(gw + 1);
@@ -74,7 +79,8 @@ int add_route(int rtsock, char* destination, char* netmask, char* gateway)
     if(inet_pton(AF_INET, netmask, &dst_mask->sin_addr)<0){
         perror("inet_pton");
         printf("Invalid Destination Mask\n");
-        return -1;
+        ret = -1;
+        goto out;
     }
 
     
@@ -86,9 +92,14 @@ int add_route(int rtsock, char* destination, char* netmask, char* gateway)
         sizeof(*dst_mask);
 
     if (write(rtsock, buf, rtm->rtm_msglen) < 0) {
+        if(errno == EEXIST)
+            goto out;
         perror("write");
-        return -1;
+        ret = -1;
+        goto out;
     }
-    printf("Route Added Succesfully\n");
-    return 0;
+out:
+    fflush(stdout);
+    fflush(stderr);
+    return ret;
 }

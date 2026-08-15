@@ -9,9 +9,9 @@ fi
 
 . env/bin/activate
 
-
-LOGFILE="server.log"
-daemon -o "$LOGFILE" -p server.pid python server.py
+mkdir -p ./run/
+LOGFILE="./run/server.log"
+daemon -o "$LOGFILE" -p "./run/server.pid" python server.py --settings=settings.env
 
 echo "Server started."
 echo "PID: $!"

@@ -1,3 +1,5 @@
 dnspython
 flask
 dnslib
+colorlog
+simple_settings

@@ -1,0 +1,5 @@
+FROM freebsd:current
+
+RUN ASSUME_ALWAYS_YES=true pkg bootstrap -f && pkg update && pkg install -y python && pkg clean -a
+
+CMD ["tail", "-f", "/dev/null"]

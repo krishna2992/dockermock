@@ -15,11 +15,11 @@ import os
 import ipaddress
 import logging
 import configparser
+from simple_settings import settings as APPConstants 
 logger = logging.getLogger(__name__)
-
 PATH_ENV = {"PATH":"/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin"}
 
-VOLUME_MOUNT_ROOT = '/jails/volumes'
+VOLUME_MOUNT_ROOT = APPConstants.VOLUME_MOUNT_ROOT
 
 class Jail:
     def __init__(self, iid, name, isvnet, json, config):

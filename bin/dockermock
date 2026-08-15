@@ -104,10 +104,14 @@ def classify_mount(mount_str):
 
 # Helper functions
 def list_containers(all=False):
-    if all:
-        containers = r.get(f"{API_BASE}/api/container").json()
-    else:
-        containers = r.get(f"{API_BASE}/api/container?running=True").json()
+    try:
+        if all:
+            containers = r.get(f"{API_BASE}/api/container").json()
+        else:
+            containers = r.get(f"{API_BASE}/api/container?running=True").json()
+    except ConnectionRefusedError as e:
+        print('Unable to connect to dockermock daemon\nAre sure service is running ?')
+        exit(-1)
     print("CONTAINER ID   NAME     STATUS")
     for container in containers:
         if all or container["status"] == "running":
@@ -141,7 +145,7 @@ def prestart_container(name):
         if network['name'] == 'host':
             continue
         start_network(network['name'])
-        print(f'Started Network {network["name"]}')
+        # print(f'Started Network {network["name"]}')
 
 
     
@@ -191,7 +195,7 @@ def start_network(name):
     if res.status_code == 400:
         print(f"Network {name} not found")
         return 
-    print(f"{'NAME':10}Status\n{name:10}STARTED")
+    # print(f"{'NAME':10}Status\n{name:10}STARTED")
 
 def create_volume(args):
     print(args.name)
@@ -240,9 +244,21 @@ def create_container(args):
     if args.workdir:
         data['workingDir'] = args.workdir
     
+    host_networking = False
     if args.network:
-        data['networks'] = args.network
-    
+        for network in args.network:
+            if network.strip() == 'host':
+                host_networking = True
+                if  len(args.network) > 1:
+                    print("Cannot combine host network with other networks")
+                    return -1
+                args.publish = None
+
+        if host_networking == True:
+            data['networks'] = ['host']
+        else: 
+            data['networks'] = args.network
+        
     ports = []
     if args.publish and len(args.publish)>0:
         for port in args.publish:
