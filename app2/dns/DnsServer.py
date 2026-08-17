@@ -13,7 +13,11 @@ from .DnsTree import DnsTree
 
 logger = logging.getLogger(__name__)
 
-system_resolvers = dns.resolver.get_default_resolver().nameservers
+try:
+    system_resolvers = dns.resolver.get_default_resolver().nameservers
+except Exception:
+    # Use fallback resolvers if not present in system
+    system_resolvers = ['1.1.1.1', '8.8.8.8']
 
 class DynamicResolver(BaseResolver):
     def __init__(self, trie, dnstree):
@@ -43,7 +47,7 @@ class DynamicResolver(BaseResolver):
         for forwarder in system_resolvers:
             try:
                 self.sock.sendto(request.pack(), (forwarder, 53))
-                data, _ = self.sock.recvfrom(512)
+                data, _ = self.sock.recvfrom(65536)
                 return DNSRecord.parse(data)
             except Exception as e:
                 logger.error(f"[DNS] Fallback to {forwarder} failed: {e}")
