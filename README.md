@@ -227,7 +227,7 @@ dockermock containers create --name python-server --network backend -p 8080:8080
 # Start it
 dockermock containers start python-server
 
-# List containers
+# Run a command inside containers
 dockermock exec python-server sh
 
 # Stop it
