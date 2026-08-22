@@ -261,15 +261,13 @@ Instead of starting with a large existing runtime and treating containers as a b
                Container Engine
 ```
 
-The project is an attempt to put these pieces together into a small, usable system.
-
 ## Project Status
 
 `dockermock` is a personal systems project and is actively evolving.
 
 The architecture, CLI, and internal interfaces may change as new features are added and existing components are improved.
 
-The project is primarily intended as a learning and experimentation platform for day-to-day usages.
+The project is primarily intended as a learning and day-to-day usages.
 
 ## Demos for Features
 
