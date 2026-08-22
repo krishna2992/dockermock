@@ -2,9 +2,7 @@
 
 > A lightweight containerization engine built from the ground up for running isolated workloads with minimal overhead.
 
-I wanted a simple way to run containers without relying on a large container runtime or a complicated stack of dependencies.
-
-So I built **dockermock** — a lightweight containerization engine that provides the core building blocks needed to build, create, run, network, and manage isolated containers.
+**dockermock** — a lightweight containerization engine that provides the core building blocks needed to build, create, run, network, and manage isolated containers.
 
 The project focuses on keeping the runtime small while still providing features you'd expect from a modern container workflow.
 
@@ -66,7 +64,7 @@ This makes it possible to create containers quickly while keeping storage usage 
 
 ## Containers
 
-A container represents an isolated execution environment created from an image.
+A container represents an isolated execution environment created.
 
 The runtime manages the container lifecycle:
 
@@ -122,7 +120,7 @@ A simplified setup looks like:
 
 Port mappings allow services inside a container to be exposed through a host port.
 
-For example:
+For example (on host):
 
 ```text
 localhost:8080  ──────►  web:80
@@ -166,7 +164,6 @@ Containers are isolated from the host and from one another.
 
 The runtime creates an execution environment where processes, filesystems, networking, and resource limits can be managed independently.
 
-The underlying operating-system primitives are intentionally kept below the container abstraction so that the rest of the system can work with containers rather than directly dealing with those implementation details.
 
 ## Implementation
 
@@ -174,7 +171,7 @@ The underlying operating-system primitives are intentionally kept below the cont
 
 ### Python
 
-Used for the higher-level runtime:
+Used for the higher-level runtime and quick prototyping:
 
 * Container lifecycle
 * Image management
@@ -203,7 +200,7 @@ Container creation should be cheap enough that creating a new container doesn't 
 
 ### Isolated
 
-Containers should have clear boundaries between their processes, filesystems, networking, and resources.
+Containers have clear boundaries between their processes, filesystems, networking, and resources.
 
 ### Simple
 
@@ -215,7 +212,7 @@ The implementation should be small enough that it is possible to understand how 
 
 ## Example
 
-The intended workflow is similar to other container runtimes:
+The intended workflow is as follows:
 
 ```bash
 # Build an image
@@ -294,6 +291,6 @@ We can share directories on host with containers to securely share data with con
 ## Run Service
 1. Go to repo root: `cd dockermock`
 2. Run: `misc/start.sh`
-3. This will start service in background with pid written to ./run/server.pid`
+3. This will start service in background with pid written to `./run/server.pid`
 
 [View Demo](https://github.com/user-attachments/assets/51f67229-dda4-4eac-923a-f350ea603e71)
