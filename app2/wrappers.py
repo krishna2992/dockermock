@@ -177,7 +177,7 @@ def rfork_wrapper(flags: int):
     return libc.rfork(cflags)
 
 
-def mount_devfs(path:str, ruleset:int=4, flags=0):
+def mount_devfs(path:str, ruleset:int=10, flags=0):
     iovecs = []
     iovecs.extend(str_iovec("fstype", "devfs"))
     iovecs.extend(str_iovec("fspath", path))

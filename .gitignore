@@ -13,3 +13,5 @@ server.pid
 *.json
 
 run/
+
+db/dockermock.sqlite3

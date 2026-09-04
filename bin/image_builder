@@ -142,7 +142,7 @@ class MiniImageBuilder:
 
         workingDir = self.image.get("workingDir", "/")
         print("WORKDIR -->", workingDir)
-        time.sleep(25)
+        # time.sleep(25)
         try:
             subprocess.run(
                 [   

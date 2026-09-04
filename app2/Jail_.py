@@ -38,7 +38,7 @@ class Jail:
     def mount_devfs(self):
         if self.devfs_mounted:
             return 
-        res = mount_jail_defvs(self.name, self.json.get("path"), self.json.get("devfs_ruleset", 4))
+        res = mount_jail_defvs(self.name, self.json.get("path"), self.json.get("devfs_ruleset", 10))
         if res!= CENOERR:
             print("ERROR: Failed to mount devfs", file=sys.stderr, flush=True)
         self.devfs_mounted = True

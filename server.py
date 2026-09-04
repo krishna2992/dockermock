@@ -2,6 +2,7 @@ import os
 import signal
 import socket
 import traceback
+import subprocess
 import atexit
 from flask import Flask, jsonify, request, abort
 from threading import Lock
@@ -88,12 +89,15 @@ def shutdown():
             traceback.print_exception(type(e), e, e.__traceback__)
 
     
+def remove_ruleset():
+    subprocess.run(["devfs", "rule",  "-s", "10", "delset"])
 
 
 def handle_close():
     shutdown()
     logger.info('Closing Manager')
     manager.close()
+    remove_ruleset()
     logger.info('Exiting')
 
 
@@ -295,9 +299,25 @@ def attach_network(network):
         return "", 201
 
 
-atexit.register(handle_close)
+def setup_ruleset():
+    subprocess.run(["devfs", "rule",  "-s", "10", "delset"])
+    
+    rules = [
+        ["100", "include", "1"],
+        ["200", "include", "2"],
+        ["300", "include", "3"]
+    ]
+
+    for rule in rules:
+        subprocess.run(
+            ["devfs", "rule", "-s", "10", "add", *rule],
+            check=True,
+        )
+
 
 if __name__ == '__main__':
+    atexit.register(handle_close)
+    setup_ruleset()
     create_lo0_addr()
     manager.load_modules()
     manager.set_sysctls()

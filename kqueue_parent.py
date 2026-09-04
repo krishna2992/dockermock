@@ -186,7 +186,7 @@ def transform_json(data):
     jail['path'] = os.path.join(data['path'], 'root')
 
     # Jail Devfs Ruleset
-    jail['devfs_ruleset'] = 4
+    jail['devfs_ruleset'] = 10
 
     # Default Secure level
     jail['securelevel'] = 2
