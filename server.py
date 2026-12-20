@@ -108,8 +108,9 @@ def create_lo0_addr():
 @app.route('/api/container', methods=['GET'])
 def list_containers():
     running = bool(request.args.get('running', False))
+    project = request.args.get('project')
     with lock:
-        containers = manager.list(running=running)
+        containers = manager.list(running=running, project=project)
         return jsonify(containers)
 
 
@@ -131,10 +132,30 @@ def get_container_status(name):
         return jsonify({"container": name, "status": status})
 
 
+def register_container_dns(container):
+    """Make a container resolvable by name (and compose service name) on each of its networks."""
+    networks = container.get('networks') or []
+    if not networks or networks[0].get('driver') == 'host':
+        return
+    names = [container['name']]
+    # Compose services are also reachable by their service name
+    if container.get('project') not in (None, 'default') and container.get('service'):
+        names.append(container['service'])
+    for network in networks:
+        net_name = network.get('name') or 'default'
+        subnetTrie.insert(net_name, f"{network['subnet']}/{network['prefix']}")
+        for domain in dict.fromkeys(names):
+            dnsTree.insert(domain + '.' + net_name, network['ip'])
+
+
 @app.route('/api/container/<string:name>/start', methods=['POST'])
 def start_container(name):
     with lock:
         status = manager.start_jail(name)
+        if status == 'running':
+            container = manager.get_container(name)
+            if container:
+                register_container_dns(container)
         return jsonify({"container": name, "status": status})
 
 
@@ -150,29 +171,6 @@ def record_container(name):
     with lock:
         status = manager.update_exit_code(name, data['exit_code'])
         return jsonify({"container": name, "status": status})
-
-
-@app.route("/dns", methods=["POST"])
-def add_dns():
-    data = request.get_json()
-    domain = data.get("domain")
-    ip = data.get("ip")
-    network = data.get('network')
-    if not domain or not ip or not network:
-        return jsonify({"error": "Missing domain or ip or network"}), 400
-    dnsTree.insert(domain+'.'+network, ip)
-    return jsonify({"message": f"Added {domain+'.'+network} -> {ip}"}), 201
-
-
-@app.route("/subnet", methods=["POST"])
-def add_subnet():
-    data = request.get_json()
-    network = data.get("network")
-    subnet  = data.get("subnet")
-    if not network or not subnet:
-        return jsonify({"error": "Missing domain or ip or network"}), 400
-    subnetTrie.insert(network, subnet)
-    return jsonify({"message": f"Added {network} -> {subnet}"}), 201
 
 
 @app.route("/api/networks", methods=['POST'])
@@ -210,7 +208,7 @@ def create_images():
     with lock:
         image, err = manager.add_image(name, tag, gid, json_data)
         if image!=0:
-            return jsonify({"error": error}), 400
+            return jsonify({"error": err}), 400
         return jsonify(err), 200
     return {"error":"error"}, 500
 

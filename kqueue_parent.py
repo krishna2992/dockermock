@@ -11,7 +11,6 @@ import json
 import requests as r
 from datetime import datetime 
 import os
-import ipaddress
 import logging
 
 logger = logging.getLogger(__name__)
@@ -73,48 +72,6 @@ def notity_status(name, exit_code, msg):
     res = r.post(f'http://localhost:5000/api/container/{name}/exit_code', json=data)
     return res.status_code
 
-def register_subnet(network, subnet):
-    data = {
-        'network':network,
-        'subnet': subnet
-    }
-
-    res = r.post(f'http://localhost:5000/subnet', json=data)
-    return res.status_code
-
-
-def register_dns_entry(network, domain, ip):
-    data = {
-        'network':network,
-        'domain': domain,
-        'ip':ip
-    }
-
-    res = r.post(f'http://localhost:5000/dns', json=data)
-    return res.status_code
-
-
-def register_jail_network(name, networks):
-    if not networks:
-        return
-    if networks[0]['driver'] == 'host':
-        return
-    for network in networks:
-        ip = ipaddress.ip_interface(network.get('ip')+'/'+str(network.get('prefix')))
-        subnet = f'{network.get("subnet")}/{network.get("prefix")}'
-        net_if = network.get('name') or 'default'
-
-        logger.debug(f"Registring subnet {subnet} for network {net_if!r}")
-        res = register_subnet(net_if, subnet)
-        if res != 201:
-            raise Exception('Failed to register subnet')
-
-        logger.debug(f'Registering {ip} for  {name}')
-        res = register_dns_entry(net_if, name, str(ip.ip))
-        if res != 201:
-            raise Exception('Failed to register ip')
-            
-
 def start_container(ID, name, jail_json) -> int:
     jail = Jail(ID, name, True, jail_json[1], jail_json[0])
     try:
@@ -125,9 +82,9 @@ def start_container(ID, name, jail_json) -> int:
             return -1
         networks = jail_json[0]['networks']
         logger.debug('Registring networks')
+        # DNS names are registered by the server when it starts the container
         if networks:
             if not 'host' in networks:
-                register_jail_network(name, networks)
                 logger.debug(f'Ports: {jail_json[0].get("ports")}')
                 if  jail_json[0].get('ports'):
                     ports = jail_json[0]['ports']

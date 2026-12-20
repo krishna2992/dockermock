@@ -236,6 +236,24 @@ dockermock container rm python-server
 
 The CLI and internal APIs are still evolving as the project develops.
 
+## Compose
+
+Multi-container applications can be described in a `compose.yaml` file (a subset of the Docker Compose format) and managed together:
+
+```bash
+cd examples/compose
+dockermock compose up --build     # build images, create network/volumes, start services in depends_on order
+dockermock compose ps             # list the project's containers
+dockermock compose logs -f web    # follow a service's output
+dockermock compose stop|start|restart [service...]
+dockermock compose down           # stop and remove the project's containers
+dockermock compose config         # print the resolved configuration
+```
+
+Supported keys: `name`, `services` (`image`, `build`, `container_name`, `command`, `entrypoint`, `environment`, `env_file`, `ports`, `volumes`, `working_dir`, `user`, `restart`, `networks`, `network_mode: host`, `depends_on`), and top-level `networks` / `volumes` (including `external`). `${VAR}` / `${VAR:-default}` are read from the shell and from a `.env` file.
+
+Each project gets its own `<project>_default` network, and services can reach each other by **service name** (e.g. `redis:6379`). Containers are named `<project>-<service>` unless `container_name` is set.
+
 ## Why Build This?
 
 The motivation was simpler:

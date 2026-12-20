@@ -10,6 +10,7 @@ import platform
 import re
 import json
 from exec import container_exec
+import compose
 
 API_BASE = 'http://localhost:5000'
 
@@ -491,6 +492,9 @@ def main():
         )
     exec_parser.set_defaults(func=pre_exec)
 
+    # compose
+    compose.add_parser(subparsers)
+
     args = parser.parse_args()
 
     if args.command == "container": 
@@ -536,6 +540,8 @@ def main():
             volumes_parser.print_help()
     elif args.command == "exec":
         args.func(args)
+    elif args.command == "compose":
+        sys.exit(args.func(args, API_BASE))
     else:
         parser.print_help()
 

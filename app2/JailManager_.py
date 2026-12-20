@@ -299,12 +299,19 @@ class JailManager:
         return "exited"
 
     
-    def list(self, running=True):
+    def list(self, running=True, project=None):
         try:
+            query = 'select id, name, status, project, service from containers'
+            conditions, params = [], []
             if running:
-                self.cursor.execute('select id, name, status from containers where status=?', ("running",))
-            else:
-                self.cursor.execute('select id, name, status from containers')
+                conditions.append('status=?')
+                params.append('running')
+            if project:
+                conditions.append('project=?')
+                params.append(project)
+            if conditions:
+                query += ' where ' + ' and '.join(conditions)
+            self.cursor.execute(query, params)
 
             columns  = [col[0] for col in self.cursor.description]
             data= [dict(zip(columns, row)) for row in self.cursor.fetchall()]

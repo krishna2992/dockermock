@@ -1,0 +1,31 @@
+# Example: a Python web app talking to redis by service name.
+#   cd examples/compose
+#   dockermock compose up --build
+#   dockermock compose ps
+#   dockermock compose down
+name: demo
+
+services:
+  web:
+    build:
+      context: ../Dockerfiles
+      dockerfile: python
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    environment:
+      REDIS_HOST: redis
+    depends_on:
+      - redis
+    command: python3 -m http.server 8080
+    restart: always
+
+  redis:
+    image: redis:latest
+    build:
+      context: ../Dockerfiles
+      dockerfile: redis
+    volumes:
+      - redis-data:/var/db/redis
+
+volumes:
+  redis-data:

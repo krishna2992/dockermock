@@ -3,3 +3,4 @@ flask
 dnslib
 colorlog
 simple_settings
+pyyaml
